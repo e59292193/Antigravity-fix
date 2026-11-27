@@ -32,12 +32,17 @@
 ```bash
 git clone https://github.com/e59292193/Antigravity-fix.git
 cd Antigravity-fix
-python tools\diagnose.py      # 1. 诊断，输出结论码
-python tools\fix_agy.py       # 2. 按结论码修复（多数情况只需这一条）
-python tools\verify_hub.py    # 3. 验证
+python tools\diagnose.py                  # 1. 诊断，输出结论码
+python tools\fix_agy.py                   # 2. 打补丁（版本自适应）
+python tools\lock_agy_update.py --apply   # 3. 锁死更新源，防止下次被整文件覆盖
+python tools\verify_hub.py                # 4. 验证
 ```
 
 修完后在 IDE 里 `Ctrl+Shift+P` → `Reload Window`，侧边栏重新点一次登录。
+
+> **第 3 步不能省**。只打补丁的话，agy 下次静默升级会把整个 exe 换掉，补丁一起消失——
+> 这是"修好了又坏"的唯一原因，1.5.9→10→12→16→18 已复发 5 次。
+> 原理与验证见 [docs/auto-update-lock.md](docs/auto-update-lock.md)。
 
 **用 AI Agent 修复**：直接把 [AGENT.md](AGENT.md) 丢给它，那是可执行的完整 runbook。
 
@@ -54,6 +59,10 @@ Antigravity 2.7 把登录资格判定从主进程（`main.js`）挪到了侧边�
 9 字节的跳转补丁，让校验函数直接返回"合格"对象，登录链路即可走完并落盘 token。
 
 完整证据链见 [docs/root-cause.md](docs/root-cause.md)。
+
+但补丁有一个天敌：agy 会**静默自动升级**，用新文件整体替换 `agy.exe`，补丁随之消失，
+侧边栏重新报同样的错。这不是"补丁失效"，是"文件被换掉了"——1.5.9→10→12→16→18 已复发 5 次。
+治本方法是把它的更新源锁死，见 [docs/auto-update-lock.md](docs/auto-update-lock.md)。
 
 ---
 
@@ -83,6 +92,12 @@ Antigravity-fix/
 ├── tools/
 │   ├── diagnose.py              ← 一键诊断，输出结论码
 │   ├── fix_agy.py               ← 核心：版本自适应打补丁（含只读保护、备份、回滚）
+│   ├── lock_agy_update.py       ← 更新源锁：把 releaseBaseUrl 指向死地址，根治"修好又坏"
+│   ├── heal_agy.py              ← 自愈：补丁或更新锁缺失时自动重建（含重启 agy）
+│   ├── heal_watch.py            ← 盯梢：拉起 IDE 后按间隔轮询自愈
+│   ├── patch_ide.py             ← main.js 登录补丁（老版本 IDE / 双令牌场景）
+│   ├── refresh_models.py        ← 重启 agy 刷新模型目录，并打印账号与模型数
+│   ├── model_guard.py           ← 模型目录守护（后台常驻，可选）
 │   ├── verify_hub.py            ← 通过本地 hub RPC 验证登录态与模型目录
 │   ├── launch_ide.py            ← 带代理环境变量启动 IDE（自动发现安装路径）
 │   └── agydis.py                ← 反汇编辅助：按 RVA 反汇编并标注函数名
@@ -90,6 +105,7 @@ Antigravity-fix/
 │   └── launch-ide.cmd           ← 双击即用的启动器（调用 launch_ide.py）
 └── docs/
     ├── root-cause.md            ← 完整根因与证据链（三轮排查的结论）
+    ├── auto-update-lock.md      ← 为什么会"修好又坏"、更新源锁的原理/验证/回滚
     ├── log-signatures.md        ← 日志片段 → 结论 → 处理 对照表
     ├── reverse-engineering.md   ← 换版本后如何自己重新定位补丁点（pclntab 方法）
     ├── legacy-mainjs.md         ← 2.5.x 时代的 main.js 补丁（仅历史参考）
@@ -102,7 +118,8 @@ Antigravity-fix/
 
 - **可重复**：`fix_agy.py` 通过解析 Go 符号表定位函数，不写死文件偏移，agy 升级后仍可用
 - **可回滚**：自动备份原厂文件，`--restore` 一键还原
-- **防复发**：打补丁后设只读 + 写 `AGY_CLI_DISABLE_AUTO_UPDATE=1`，阻断自动升级覆盖
+- **防复发**：`lock_agy_update.py` 把 `agy.version.json` 的 `releaseBaseUrl` 指向死地址，
+  从源头阻止升级包下载——实测只读属性、`AGY_CLI_DISABLE_AUTO_UPDATE`、ACL 都挡不住整文件替换
 - **可验证**：`verify_hub.py` 直接问运行中的 agy 要真实登录态与模型列表，不靠猜 UI
 
 已知副作用与限制见 [AGENT.md 附录](AGENT.md#附已知副作用与限制)。

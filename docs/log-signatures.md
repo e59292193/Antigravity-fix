@@ -28,6 +28,7 @@ tail -40 ~/.gemini/antigravity/cli.log | grep -E "failure_kind|has_token|get_aut
 | 日志特征 | 结论 | 处理 |
 |---|---|---|
 | `failure_kind=ineligible` | agy 资格闸门拦住了（L3） | `python tools/fix_agy.py --restart` |
+| 浏览器显示"您已成功完成身份认证"，客户端仍 `ineligible` | 授权链路已通，卡在客户端判定 | 先 `fix_agy.py --check`：若显示**原厂**，是 agy 被升级覆盖 → [auto-update-lock.md](auto-update-lock.md) |
 | 同上，但补丁已在位 | 补丁未加载 或 版本结构变了 | 先确认 agy 进程启动时间晚于补丁时间；否则按 [reverse-engineering.md](reverse-engineering.md) 重定位 |
 | `failure_kind=verificationRequired` | 账号需要二次验证 | 去浏览器完成 Google 验证，与本工具无关 |
 | `failure_kind=` 其它非空值 | 看 `reason` 字段原文 | 按原文搜 |

@@ -92,9 +92,10 @@ python tools/fix_agy.py --dry-run  # 打印将要改的字节，不落盘
 **若报"目标函数未找到"**：说明 agy 版本结构变化较大。
 → 跳第 8 步手动重新定位，**不要**盲目扫字节乱改。
 
-打完补丁后必须让 agy 重新加载：
+打完补丁后，**先锁更新源，再让 agy 重新加载**（顺序不能反）：
 
 ```bash
+python tools/lock_agy_update.py --apply   # 先锁；restart 会触发更新检查，不先锁等于给它机会
 python tools/fix_agy.py --restart
 ```
 
@@ -105,23 +106,39 @@ python tools/fix_agy.py --restart
 
 ## 4. 防复发（打完补丁必做）
 
-agy 会**静默自动升级**，升级会把补丁整个覆盖掉（这是历史上"修好了又坏"的唯一原因）。
-四道防线，全部要有：
+agy 会**静默自动升级**，升级用新文件整体替换 `agy.exe`，补丁随之消失
+（这是"修好了又坏"的唯一原因，1.5.9→10→12→16→18 已复发 5 次）。
+
+五道防线。**防线 0 是唯一治本的**，其余四条都是兜底：
 
 ```bash
-# 防线 1：用户级环境变量（对所有后续进程生效）
+# 防线 0：更新源锁（治本，必须做，且必须在 restart 之前做）
+python tools/lock_agy_update.py --apply
+python tools/lock_agy_update.py --check      # 期望 VERDICT: LOCKED
+
+# 防线 1：用户级环境变量（只覆盖 CLI 路径，覆盖不到 hub 路径）
 setx AGY_CLI_DISABLE_AUTO_UPDATE 1
 
 # 防线 2：只读属性（fix_agy.py 已自动设置，用这条确认）
 attrib +R "%USERPROFILE%\.gemini\bin\agy.exe"
 attrib "%USERPROFILE%\.gemini\bin\agy.exe"     # 输出应带 R
 
-# 防线 3：从启动器启动 IDE（启动器里也注入了该变量）
+# 防线 3：从启动器启动 IDE（启动器里注入了代理变量 + 更新锁）
 
-# 防线 4：自愈守护（最可靠的一道，必须装）
-python tools/heal_agy.py            # 立即检查，缺补丁就重打
+# 防线 4：自愈守护（兜底，必须装）
+python tools/heal_agy.py            # 立即检查，补丁或更新锁缺失就重建
 pythonw tools/heal_watch.py --rounds 12 --interval 30   # 后台盯 6 分钟
 ```
+
+各防线的真实边界（别再高估前三条）：
+
+| 防线 | 拦住什么 | 边界 |
+|---|---|---|
+| 0 更新源锁 | 升级包的**下载** | 唯一能阻止版本被换掉；重装 IDE 后需重跑 |
+| 1 环境变量 | CLI 路径的更新检查 | hub 拉起路径不读该开关，1.5.12 实测失效 |
+| 2 只读属性 | 本进程直接写文件 | 升级是 rename+replace，对新文件无效，1.5.16 实测失效 |
+| 3 启动器 | 漏注入代理 / 不自愈 | 用户直接双击 exe 时绕过 |
+| 4 自愈 | 已发生的覆盖 | 只能事后重打，时间窗内用户已经看到报错 |
 
 防线 4 的落地方式（三选一，推荐全上）：
 
@@ -137,7 +154,8 @@ reg query "HKCU\Environment" /v AGY_CLI_DISABLE_AUTO_UPDATE
 
 > **已知失效案例**：2026-11-19 开机后 agy 从 1.5.10 自动升到 1.5.12，防线 1 没能拦住
 > （hub 启动路径未走该分支），只读属性也被"改名+换文件"绕过。
-> 所以**不要只依赖防线 1/2**，防线 4 才是兜底。
+> 2026-11-26 agy 又静默升到 1.5.18，同样绕过防线 1/2。
+> 所以**不要只依赖防线 1/2**，防线 0 才是根治，防线 4 是兜底。
 
 > **禁止用 ACL（`icacls /deny`）锁 `agy.exe`**：icacls 生成的拒绝 ACE 会连带
 > `SYNCHRONIZE`，文件连读都会被拒；且拒绝项优先级高于"所有者隐含权限"，
@@ -266,7 +284,8 @@ copy /Y "%USERPROFILE%\.gemini\bin\agy.exe.*bak" "%USERPROFILE%\.gemini\bin\agy.
 
 - ❌ 不要把打补丁后的 `agy.exe` 提交到仓库（233MB，且含 Google 二进制）
 - ❌ 不要在 `agy.exe` 未下载时伪造文件
-- ❌ 不要改 `version.json` 的 `version` 字段（只同步 size/sha512/mtime）
+- ❌ 不要改 `version.json` 的 `version` 字段（只同步 size/sha512/mtime）；
+  `releaseBaseUrl` 仅允许通过 `lock_agy_update.py` 改写，不要手改其他字段
 - ❌ 不要对其它 exe 套用同样的字节模式（`C6 40 08 01` 在别的 Go 程序里含义不同）
 - ❌ 不要把 `NODE_USE_ENV_PROXY=1` 当成万能解 —— 它只解决主进程 fetch 走代理，
   不影响 agy 的资格判定
@@ -278,10 +297,14 @@ copy /Y "%USERPROFILE%\.gemini\bin\agy.exe.*bak" "%USERPROFILE%\.gemini\bin\agy.
 ```bash
 python tools/diagnose.py                    # 诊断
 python tools/fix_agy.py                     # 打补丁
+python tools/lock_agy_update.py --apply     # 锁更新源（restart 前必做）
+python tools/lock_agy_update.py --check     # 查锁状态
 python tools/fix_agy.py --restart           # 让 agy 重载
-python tools/fix_agy.py --check             # 查状态
-python tools/fix_agy.py --restore           # 回滚
-setx AGY_CLI_DISABLE_AUTO_UPDATE 1          # 关自动更新
+python tools/fix_agy.py --check             # 查补丁状态
+python tools/fix_agy.py --restore           # 回滚补丁
+python tools/lock_agy_update.py --restore   # 恢复官方更新源
+python tools/heal_agy.py --status           # 补丁 + 更新锁 一起查
+setx AGY_CLI_DISABLE_AUTO_UPDATE 1          # 关自动更新（CLI 路径，覆盖不全）
 python tools/launch_ide.py                  # 带代理启动 IDE
 python tools/verify_hub.py                  # 验收
 ```
@@ -305,3 +328,9 @@ python tools/verify_hub.py                  # 验收
 2. 只绕过客户端误判，不改变服务端授权；账号没有资格时依然用不了。
 3. agy 大版本重构（函数改名/合格块形态变化）时需按第 8 步重新定位。
 4. 只读属性可被 `attrib -R` 或管理员权限解除；不是安全边界，只是防误覆盖。
+5. 更新源锁依赖 `%USERPROFILE%\.gemini\bin\agy.version.json`。全新安装 / 重装 IDE
+   会重建该文件，锁随之失效，需重跑 `lock_agy_update.py --apply`。
+6. 锁定更新意味着**停在当前 agy 版本**。若未来服务端协议与旧版本不兼容，
+   需 `--restore` 恢复更新源、升级后再按第 8 步重新定位补丁点。
+7. `cli.log` 里出现 `get_auth_status valid=true` 才算真的通了；
+   `refresh_models.py` 的 PASS 只代表模型目录里有 hydrogen，不代表可调用。

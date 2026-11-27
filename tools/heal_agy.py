@@ -34,6 +34,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "fix_agy.py")
+LOCK = os.path.join(HERE, "lock_agy_update.py")
 AGY = os.path.join(os.path.expanduser("~"), ".gemini", "bin", "agy.exe")
 STATE = os.path.join(HERE, "heal_state.json")
 LOG = os.path.join(HERE, "heal.log")
@@ -100,6 +101,20 @@ def check_patched():
     return rc == 0, out.strip()
 
 
+def ensure_update_lock():
+    """锁定 agy 更新源（version.json 的 releaseBaseUrl 指向死地址）。
+
+    补丁本身挡不住升级：1.5.9→10→12→16→18 全是整文件替换，只读属性也没用。
+    把更新源改成不可达地址后，agy 拉不到包，补丁才真正稳定。
+    """
+    rc, out = run([_python(), LOCK, "--check"], 60)
+    if "VERDICT" in out and "NOT-LOCKED" not in out:
+        return True, out.strip()
+    rc, out2 = run([_python(), LOCK, "--apply"], 60)
+    ok = "已设为只读" in out2
+    return ok, out2.strip()
+
+
 def read_state():
     try:
         return json.load(open(STATE, encoding="utf8"))
@@ -141,6 +156,11 @@ def main():
     key = [st.st_size, st.st_mtime_ns]
     cache = read_state()
 
+    if not status_only:
+        locked, ldetail = ensure_update_lock()
+        if not locked:
+            log("WARN 更新源锁定失败 :: " + (ldetail or "")[-200:])
+
     if cache.get("key") == key and cache.get("patched"):
         if status_only:
             print("agy.exe   :", AGY)
@@ -148,6 +168,7 @@ def main():
                   time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
             print("补丁      : 已打（缓存命中）")
             print("只读      :", bool(st.st_file_attributes & 0x1))
+            print("更新锁    :", "已锁" if ensure_update_lock()[0] else "未锁")
         return 0
 
     patched, detail = check_patched()
@@ -158,6 +179,7 @@ def main():
               time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
         print("补丁      :", "已打" if patched else "未打")
         print("只读      :", bool(st.st_file_attributes & 0x1))
+        print("更新锁    :", "已锁" if ensure_update_lock()[0] else "未锁")
         print(detail)
         return 0
 
