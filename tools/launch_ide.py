@@ -23,7 +23,7 @@ import subprocess
 import sys
 
 HOME = os.path.expanduser("~")
-PROXY_PORTS = [7892, 7890, 7897, 1080, 8889, 2080, 8080, 10808]
+PROXY_PORTS = [7893, 7892, 7890, 7897, 1080, 8889, 2080, 8080, 10808]
 
 CANDIDATES = [
     os.path.join(HOME, "AppData", "Local", "Programs", "Antigravity IDE", "Antigravity IDE.exe"),
@@ -33,8 +33,8 @@ CANDIDATES = [
                  "Antigravity IDE", "Antigravity IDE.exe"),
     os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
                  "Antigravity IDE", "Antigravity IDE.exe"),
-    r"D:\APP\Antigravity IDE新版\Antigravity IDE\Antigravity IDE.exe",
     r"D:\APP\Antigravity IDE\Antigravity IDE.exe",
+    r"D:\APP\Antigravity IDE新版\Antigravity IDE\Antigravity IDE.exe",
 ]
 
 SEARCH_ROOTS = [
@@ -76,6 +76,34 @@ def port_open(port, timeout=0.35):
         return False
 
 
+def system_proxy():
+    """读取 WinINET 系统代理，返回 (host, port) 或 None。
+
+    代理软件（ShanHai / Clash 等）切换端口时会同步改写这里，
+    所以它比硬编码候选列表、也比可能过期的环境变量更可信。
+    """
+    try:
+        import winreg
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        try:
+            val, _ = winreg.QueryValueEx(key, "ProxyServer")
+        finally:
+            winreg.CloseKey(key)
+    except (OSError, ImportError):
+        return None
+    for part in str(val).split(";"):
+        part = part.split("=", 1)[-1].strip()
+        if "://" in part:
+            part = part.split("://", 1)[1]
+        if ":" in part:
+            host, port = part.rsplit(":", 1)
+            if port.isdigit():
+                return (host or "127.0.0.1"), int(port)
+    return None
+
+
 def parse_proxy(s):
     """接受 http://127.0.0.1:7892 或 127.0.0.1:7892 或纯端口"""
     if not s:
@@ -97,10 +125,16 @@ def resolve_proxy(explicit):
     got = parse_proxy(explicit)
     if got:
         return got
+    # 1) 系统代理：代理软件换端口时同在这里，最接近用户当前状态
+    sp = system_proxy()
+    if sp and port_open(sp[1]):
+        return sp
+    # 2) 环境变量（可能是旧会话的快照，故排在系统代理之后）
     for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"):
         got = parse_proxy(os.environ.get(k))
         if got and port_open(got[1]):
             return got
+    # 3) 常见端口兜底
     for p in PROXY_PORTS:
         if port_open(p):
             return "127.0.0.1", p

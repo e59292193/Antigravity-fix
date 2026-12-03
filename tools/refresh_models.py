@@ -29,7 +29,8 @@ CREATE_NO_WINDOW = 0x08000000
 DAEMON_DIR = os.path.expandvars(r"%USERPROFILE%\.gemini\antigravity\daemon")
 AGY = os.path.expandvars(r"%USERPROFILE%\.gemini\bin\agy.exe")
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fix_agy.py")
-PROXY = "http://127.0.0.1:7892"
+PROXY = (os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
+         or "http://127.0.0.1:7893")
 
 
 def listening_ports():

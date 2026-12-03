@@ -35,10 +35,11 @@ AGY = os.path.join(HOME, ".gemini", "bin", "agy.exe")
 VER = os.path.join(HOME, ".gemini", "bin", "agy.version.json")
 CLI_LOG = os.path.join(HOME, ".gemini", "antigravity", "cli.log")
 
-PROXY_CANDIDATES = [7892, 7890, 7897, 1080, 8889, 2080, 8080, 10808]
+PROXY_CANDIDATES = [7893, 7892, 7890, 7897, 1080, 8889, 2080, 8080, 10808]
 IDE_CANDIDATES = [
     os.path.join(HOME, "AppData", "Local", "Programs", "Antigravity IDE", "Antigravity IDE.exe"),
     os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "Antigravity IDE", "Antigravity IDE.exe"),
+    r"D:\APP\Antigravity IDE\Antigravity IDE.exe",
     r"D:\APP\Antigravity IDE新版\Antigravity IDE\Antigravity IDE.exe",
 ]
 
